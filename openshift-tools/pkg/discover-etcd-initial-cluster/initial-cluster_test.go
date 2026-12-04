@@ -1,11 +1,80 @@
 package discover_etcd_initial_cluster
 
 import (
+	"crypto/x509"
+	"net"
+	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
+	"time"
+
+	"go.uber.org/zap"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
+	"go.etcd.io/etcd/client/pkg/v3/transport"
 )
+
+// Test_Run_startsAsMemberWhenEndpointUnreachableWithDataDir reproduces the
+// single-node (SNO) upgrade hang from openshift/etcd#438: when the only
+// endpoint is a not-yet-started local etcd and a data dir already exists, the
+// helper must treat the unreachable endpoint as "I'm the only member, start
+// etcd" and return promptly. Before the fix, clientv3.New no longer connects
+// eagerly, so getClient() succeeded and the member-list loop blocked forever on
+// an unreachable endpoint. Run() must return (nil) well within the deadline.
+func Test_Run_startsAsMemberWhenEndpointUnreachableWithDataDir(t *testing.T) {
+	// A closed port: listen to reserve it, then release so nothing answers.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserving a port: %v", err)
+	}
+	deadEndpoint := "https://" + l.Addr().String()
+	if err := l.Close(); err != nil {
+		t.Fatalf("closing listener: %v", err)
+	}
+
+	// Self-signed cert usable as client cert, key and CA bundle.
+	certDir := t.TempDir()
+	tlsInfo, err := transport.SelfCert(zap.NewNop(), certDir, []string{"127.0.0.1"}, 1, x509.ExtKeyUsageClientAuth)
+	if err != nil {
+		t.Fatalf("generating test certs: %v", err)
+	}
+
+	// A data dir that looks like an initialized member: member/snap exists and
+	// revision.json carries a cluster id, so execution would otherwise reach
+	// the member-list loop that hangs.
+	dataDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dataDir, "member", "snap"), 0o700); err != nil {
+		t.Fatalf("creating data dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "revision.json"), []byte(`{"clusterId":123}`), 0o600); err != nil {
+		t.Fatalf("writing revision.json: %v", err)
+	}
+
+	o := &DiscoverEtcdInitialClusterOptions{
+		TargetPeerURLScheme: "https",
+		TargetPeerURLPort:   "2380",
+		TargetPeerURLHost:   "127.0.0.1",
+		TargetName:          "etcd-0",
+		CABundleFile:        tlsInfo.CertFile,
+		ClientCertFile:      tlsInfo.CertFile,
+		ClientKeyFile:       tlsInfo.KeyFile,
+		Endpoints:           []string{deadEndpoint},
+		DataDir:             dataDir,
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- o.Run() }()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run() returned an error, want nil (start as member): %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Run() did not return within 30s: the SNO hang is still present")
+	}
+}
 
 var (
 	emptyInitialCluster = ""

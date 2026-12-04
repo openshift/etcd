@@ -317,7 +317,12 @@ git log --no-merges --reverse --ancestry-path --format='%h %s' <tag>..<main reba
 Never cherry-pick that PR's merge commit or its `<drop>` commits. Rebuild a
 grouped commit, such as the OpenShift files squash, from the release branch's
 own commits, because `main`'s version can hold changes the release branch
-does not have.
+does not have. The release changes that `main`'s rebase squashed into its
+`Add OpenShift specific files` (see step 5) are listed in its PR
+description, and
+`git diff <main's $target> <main's Add OpenShift specific files> -- <the OpenShift paths>`
+shows them; make the ones the release branch needs as its own release
+changes.
 
 1. Create a new OCPBUGS JIRA ticket, as for a patch release.
 2. Fetch, record the tip you are rebasing, and list the commits to consider:
@@ -394,8 +399,9 @@ does not have.
        root `OWNERS` are not replayed for it, and the branch keeps the new
        tag's version.
      - You can keep the picks as separate commits while the PR is in review,
-       and squash them before it merges. Squash only the picks, never the
-       `-s ours` merge. Force-pushing your own PR branch for this is fine.
+       and squash them before it merges. Squash only the picks and the
+       release changes (see below), never the `-s ours` merge.
+       Force-pushing your own PR branch for this is fine.
      - Then check that the OpenShift files match `$target`. This must
        succeed:
        ```
@@ -404,8 +410,13 @@ does not have.
          REBASE.openshift.md AGENTS.md CLAUDE.md ARCHITECTURE.md \
          docs/openshift-downstream.md
        ```
-       Make any change the new release needs to these files in a separate
-       commit after this check.
+       Make any change the new release needs to these files (release
+       changes: for example code adapted to a changed API, the image
+       updates in step 6 and the base tag line in step 7) in separate
+       commits after this check, so that reviewers can see them, and list
+       them in the PR description. Before the PR merges, squash them into
+       `Add OpenShift specific files` too, with their subjects in its body.
+       The check then shows only those changes.
    - Squash a carry with the later commits that fix it. Keep other carries
      separate, even when they belong to the same feature.
    - Fix each commit message as you go, so that every commit follows the
@@ -453,21 +464,22 @@ does not have.
      package a carry changed (`go test -run '^$' <packages>` in that
      package's module). Fix a carry's code or tests in that carry. Adapt
      OpenShift files to the new release, for example
-     `discover-etcd-initial-cluster` code for a changed API, in
-     `UPSTREAM: <carry>:` commits after the OpenShift files check.
+     `discover-etcd-initial-cluster` code for a changed API, as release
+     changes after the OpenShift files check (see above).
 6. Update the builder and base images (in `.ci-operator.yaml` and the
    `Dockerfile.*` files) if the new tag needs it, for example a newer Go than
    the `build_root_image` has. Run `go mod tidy` in every module (on 3.7 and
    later, `make fix-mod-tidy`), and regenerate the protobuf files with
    `./scripts/genproto.sh` (check them with `make verify-genproto` in a
    regular clone: in a `git worktree` it commits to your branch). Commit each
-   as `UPSTREAM: <drop>:`.
+   as `UPSTREAM: <drop>:`. The image updates are release changes (step 5).
 7. Set the [minor release base tag](#maintaining-openshiftetcd) at the top of
    this document, on the branch you rebase, to the new tag, in its own
    commit, for example
-   `UPSTREAM: <carry>: Set the minor release base tag to v3.7.3`. Build and
-   test (see [Building and testing](#building-and-testing)), push the branch
-   to your fork, and open a PR against `main`.
+   `UPSTREAM: <carry>: Set the minor release base tag to v3.7.3`. This is a
+   release change (step 5). Build and test (see
+   [Building and testing](#building-and-testing)), push the branch to your
+   fork, and open a PR against `main`.
 8. Before the PR merges, check whether `main` has moved since `$target`:
    ```
    git fetch openshift
@@ -482,10 +494,12 @@ does not have.
    was listed (for example, when `main` only merged a patch release): otherwise
    merging the PR brings `main`'s new commits into the new tree. Never sync
    with a plain `git merge openshift/main`: it brings the old branch's content
-   into the new tree. Rerun the OpenShift files check against your squash
-   commit (or your last OpenShift files pick, if you have not squashed yet)
-   instead of `HEAD`, because the commits after it change some of those files
-   on purpose.
+   into the new tree. Rerun the OpenShift files check against your
+   `Add OpenShift specific files` commit (or your last OpenShift files pick,
+   if you have not squashed yet) instead of `HEAD`, because the release
+   changes after it change some of those files on purpose. It shows nothing,
+   or only the release changes listed in the PR description once you have
+   squashed them in.
    To keep this rare, ask the approvers in `DOWNSTREAM_OWNERS` for a short
    merge freeze on `main` in the last days before the rebase PR merges.
 9. After the rebase PR merges, check that it kept the history, then find the

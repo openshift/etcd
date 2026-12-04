@@ -17,11 +17,19 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"google.golang.org/grpc"
-
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/client/pkg/v3/transport"
 	"go.etcd.io/etcd/client/v3"
+)
+
+const (
+	// connectTimeout bounds the initial reachability probe performed against
+	// each endpoint when the client is created.
+	connectTimeout = 2 * time.Second
+	// memberListTimeout bounds each member-list request in the discovery loop so
+	// that a loss of connectivity can never block the helper -- and therefore
+	// etcd startup -- indefinitely.
+	memberListTimeout = 2 * time.Second
 )
 
 type DiscoverEtcdInitialClusterOptions struct {
@@ -169,7 +177,13 @@ func (o *DiscoverEtcdInitialClusterOptions) Run() error {
 		fmt.Fprintf(os.Stderr, "#### attempt %d\n", i)
 
 		// Check member list on each iteration for changes.
-		cluster, err := client.Cluster.(clientv3.NonLinearizeableMemberLister).NonLinearizeableMemberList(context.TODO())
+		// Bound every request with a deadline: the etcd client defaults to 
+		// grpc.WaitForReady(true), so a request made against an endpoint that
+		// has become unreachable would otherwise block forever and prevent 
+		// etcd from ever starting.
+		listCtx, cancel := context.WithTimeout(context.Background(), memberListTimeout)
+		cluster, err := client.Cluster.(clientv3.NonLinearizeableMemberLister).NonLinearizeableMemberList(listCtx)
+		cancel()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "member list request failed: %v", err)
 			continue
@@ -308,10 +322,6 @@ func (o *DiscoverEtcdInitialClusterOptions) findLocalClusterIdFromWal() (uint64,
 }
 
 func (o *DiscoverEtcdInitialClusterOptions) getClient() (*clientv3.Client, error) {
-	dialOptions := []grpc.DialOption{
-		grpc.WithBlock(), // block until the underlying connection is up
-	}
-
 	tlsInfo := transport.TLSInfo{
 		CertFile:      o.ClientCertFile,
 		KeyFile:       o.ClientKeyFile,
@@ -323,13 +333,47 @@ func (o *DiscoverEtcdInitialClusterOptions) getClient() (*clientv3.Client, error
 	}
 
 	cfg := &clientv3.Config{
-		DialOptions: dialOptions,
 		Endpoints:   o.Endpoints,
-		DialTimeout: 2 * time.Second, // fail fast
+		DialTimeout: connectTimeout,
 		TLS:         tlsConfig,
 	}
 
-	return clientv3.New(*cfg)
+	client, err := clientv3.New(*cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	// As of etcd 3.7, clientv3.New no longer establishes a connection eagerly:
+	// it returns immediately and dials lazily on the first RPC (grpc.NewClient
+	// ignores grpc.WithBlock, and DialTimeout no longer gates connection).
+	// Callers of getClient rely on a connection failure to detect "etcd is not
+	// reachable yet" -- most importantly a single-node member that is itself
+	// restarting, where the only endpoint is the local etcd that has not come
+	// up. Probe the endpoints with a bounded Status request so an unreachable
+	// etcd surfaces as an error here, instead of silently succeeding and then
+	// blocking forever inside a deadline-less member-list request later on.
+	if err := o.waitForReachableEndpoint(client); err != nil {
+		client.Close()
+		return nil, err
+	}
+
+	return client, nil
+}
+
+// waitForReachableEndpoint returns nil as soon as any endpoint answers a Status
+// request within connectTimeout, and an error if none of them do.
+func (o *DiscoverEtcdInitialClusterOptions) waitForReachableEndpoint(client *clientv3.Client) error {
+	var errs []error
+	for _, endpoint := range o.Endpoints {
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		_, err := client.Status(ctx, endpoint)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, fmt.Errorf("endpoint %q: %w", endpoint, err))
+	}
+	return fmt.Errorf("no etcd endpoint is reachable: %w", errors.Join(errs...))
 }
 
 func archiveDataDir(dataDir string) (string, error) {

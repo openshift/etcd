@@ -16,12 +16,34 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/client/pkg/v3/transport"
 	"go.etcd.io/etcd/client/v3"
+)
+
+const (
+	// connectTimeout bounds how long getClient waits for the client's gRPC
+	// connection to become ready. Keeping this short means an unreachable etcd
+	// (for example the local member on a single-node restart) surfaces promptly
+	// as "no endpoint became ready" instead of consuming the whole discovery
+	// budget.
+	connectTimeout = 2 * time.Second
+	// memberListTimeout bounds each member-list request in the discovery loop so
+	// that a loss of connectivity can never block the helper -- and therefore
+	// etcd startup -- indefinitely.
+	memberListTimeout = 2 * time.Second
+	// retryInterval is how long discovery waits between member-list attempts when
+	// the target member is not yet present (or a request failed).
+	retryInterval = 1 * time.Second
+	// discoveryBudget is the overall time discovery is allowed to run. The
+	// startupProbe waits for 180s, so we give 135s to this process and leave 45s
+	// for the etcd that runs after us. A single overall deadline -- rather than a
+	// per-attempt count -- bounds the whole flow, including connection readiness,
+	// member-list calls, and the sleeps between retries.
+	discoveryBudget = 135 * time.Second
 )
 
 type DiscoverEtcdInitialClusterOptions struct {
@@ -128,6 +150,18 @@ func (o *DiscoverEtcdInitialClusterOptions) Validate() error {
 }
 
 func (o *DiscoverEtcdInitialClusterOptions) Run() error {
+	// A single overall context bounds the entire discovery flow -- connection
+	// readiness, member-list calls, and the sleeps between retries. It is created
+	// once, before endpoint readiness, so no later step can extend the budget.
+	ctx, cancel := context.WithTimeout(context.Background(), discoveryBudget)
+	defer cancel()
+	return o.run(ctx)
+}
+
+// run performs discovery under the supplied context. It is unexported and
+// context-accepting so tests can inject a short deadline without changing CLI
+// flags or package-level timeouts.
+func (o *DiscoverEtcdInitialClusterOptions) run(ctx context.Context) error {
 	var dataDirExists bool
 	// check if dataDir structure exists
 	_, err := os.Stat(filepath.Join(o.DataDir, "member/snap"))
@@ -139,19 +173,23 @@ func (o *DiscoverEtcdInitialClusterOptions) Run() error {
 		dataDirExists = true
 	}
 
-	client, err := o.getClient()
+	client, err := o.getClient(ctx)
 
-	// Condition: create client fail with dataDir
+	// Condition: no endpoint became ready with dataDir
 	// Possible reasons for this condition.
 	// 1.) single node etcd cluster
 	// 2.) transient networking problem
 	// 3.) on and off flow
-	// Result: start etcd with empty initial config
+	// Result: start etcd with empty initial config.
+	// This fallback is deliberately limited to the "no endpoint became ready"
+	// case: once a connection is ready, a failed or timed-out member list is not
+	// treated as a successful start -- discovery runs until it succeeds or the
+	// overall deadline is reached.
 	if err != nil && dataDirExists {
-		fmt.Fprintf(os.Stderr, "failed to create etcd client, but the server is already initialized as member %q before, starting as etcd member: %v", o.TargetName, err.Error())
+		fmt.Fprintf(os.Stderr, "no etcd endpoint became ready, but the server is already initialized as member %q before, starting as etcd member: %v", o.TargetName, err.Error())
 		return nil
 	}
-	// Condition: create client fail, no dataDir
+	// Condition: no endpoint became ready, no dataDir
 	// Possible reasons for the condition include transient network partition.
 	// Result: return error and restart container
 	if err != nil {
@@ -164,14 +202,29 @@ func (o *DiscoverEtcdInitialClusterOptions) Run() error {
 		return fmt.Errorf("could not find local cluster id: %w", err)
 	}
 
-	// the startupProbe waits for 180s, so we are giving 135s to this process and 45s to the etcd that runs after us.
-	for i := 0; i < 135; i++ {
-		fmt.Fprintf(os.Stderr, "#### attempt %d\n", i)
+	attempt := 0
+	for {
+		// Honor the overall deadline before each attempt so the loop can never
+		// outlive the discovery budget, regardless of per-call timeouts.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("timed out during discovery: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "#### attempt %d\n", attempt)
+		attempt++
 
 		// Check member list on each iteration for changes.
-		cluster, err := client.Cluster.(clientv3.NonLinearizeableMemberLister).NonLinearizeableMemberList(context.TODO())
+		// Bound every request with a per-call deadline derived from the overall
+		// context: the etcd client defaults to grpc.WaitForReady(true), so a
+		// request made against an endpoint that has become unreachable would
+		// otherwise block forever and prevent etcd from ever starting.
+		listCtx, listCancel := context.WithTimeout(ctx, memberListTimeout)
+		cluster, err := client.Cluster.(clientv3.NonLinearizeableMemberLister).NonLinearizeableMemberList(listCtx)
+		listCancel()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "member list request failed: %v", err)
+			fmt.Fprintf(os.Stderr, "member list request failed: %v\n", err)
+			if sleepErr := sleepWithContext(ctx, retryInterval); sleepErr != nil {
+				return fmt.Errorf("timed out during discovery: %w", sleepErr)
+			}
 			continue
 		}
 		fmt.Fprintf(os.Stderr, "Live Cluster ID: [%s], local: [%s] \n",
@@ -191,7 +244,9 @@ func (o *DiscoverEtcdInitialClusterOptions) Run() error {
 		// If member is not yet part of the cluster print to stderr and retry.
 		if err != nil && !memberFound {
 			fmt.Fprintf(os.Stderr, "      %s\n#### sleeping...\n", err.Error())
-			time.Sleep(1 * time.Second)
+			if sleepErr := sleepWithContext(ctx, retryInterval); sleepErr != nil {
+				return fmt.Errorf("timed out during discovery: %w", sleepErr)
+			}
 			continue
 		}
 		// Empty string value for initialCluster is valid.
@@ -200,7 +255,20 @@ func (o *DiscoverEtcdInitialClusterOptions) Run() error {
 
 		return nil
 	}
-	return fmt.Errorf("timed out")
+}
+
+// sleepWithContext sleeps for d or until ctx is cancelled, whichever comes
+// first, returning ctx.Err() if the context ended first. It lets retry sleeps
+// honor the overall discovery deadline instead of blindly blocking.
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (o *DiscoverEtcdInitialClusterOptions) getInitialCluster(members []*etcdserverpb.Member, dataDirExists, mismatchingClusterId bool) (string, bool, error) {
@@ -307,11 +375,7 @@ func (o *DiscoverEtcdInitialClusterOptions) findLocalClusterIdFromWal() (uint64,
 	return uint64(x), err
 }
 
-func (o *DiscoverEtcdInitialClusterOptions) getClient() (*clientv3.Client, error) {
-	dialOptions := []grpc.DialOption{
-		grpc.WithBlock(), // block until the underlying connection is up
-	}
-
+func (o *DiscoverEtcdInitialClusterOptions) getClient(ctx context.Context) (*clientv3.Client, error) {
 	tlsInfo := transport.TLSInfo{
 		CertFile:      o.ClientCertFile,
 		KeyFile:       o.ClientKeyFile,
@@ -323,13 +387,60 @@ func (o *DiscoverEtcdInitialClusterOptions) getClient() (*clientv3.Client, error
 	}
 
 	cfg := &clientv3.Config{
-		DialOptions: dialOptions,
 		Endpoints:   o.Endpoints,
-		DialTimeout: 2 * time.Second, // fail fast
+		DialTimeout: connectTimeout,
 		TLS:         tlsConfig,
 	}
 
-	return clientv3.New(*cfg)
+	client, err := clientv3.New(*cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	// As of etcd 3.7, clientv3.New no longer establishes a connection eagerly:
+	// it returns immediately and dials lazily on the first RPC (grpc.NewClient
+	// ignores grpc.WithBlock, and DialTimeout no longer gates connection).
+	// Callers of getClient rely on a connection failure to detect "etcd is not
+	// reachable yet" -- most importantly a single-node member that is itself
+	// restarting, where the only endpoint is the local etcd that has not come
+	// up. Wait for the client's shared connection to become ready so an
+	// unreachable etcd surfaces as an error here, instead of silently succeeding
+	// and then blocking forever inside a member-list request later on. The
+	// connection is load balanced over the whole endpoint set, so it becomes
+	// ready as soon as any endpoint answers -- a healthy peer still lets us
+	// proceed when the local etcd is down. The readiness wait is bounded by
+	// connectTimeout but still honors the overall discovery deadline via ctx.
+	readyCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	if err := waitForConnectionReady(readyCtx, client.ActiveConnection()); err != nil {
+		client.Close()
+		return nil, err
+	}
+
+	return client, nil
+}
+
+// waitForConnectionReady blocks until the gRPC connection reports Ready or ctx
+// is cancelled. It mirrors the readiness wait the cluster-etcd-operator performs
+// on its etcd client's active connection: because grpc.NewClient dials lazily,
+// an idle connection is nudged with Connect() and we then wait for state
+// transitions until it is ready or the deadline fires.
+func waitForConnectionReady(ctx context.Context, conn *grpc.ClientConn) error {
+	if conn == nil {
+		return fmt.Errorf("no grpc connection")
+	}
+	for {
+		state := conn.GetState()
+		switch state {
+		case connectivity.Ready:
+			return nil
+		case connectivity.Idle:
+			conn.Connect()
+		}
+		if !conn.WaitForStateChange(ctx, state) {
+			return fmt.Errorf("no etcd endpoint became ready (last connection state %s): %w", state, ctx.Err())
+		}
+	}
 }
 
 func archiveDataDir(dataDir string) (string, error) {

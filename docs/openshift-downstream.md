@@ -6,7 +6,8 @@ document covers the OpenShift-specific pieces layered on top.
 
 Most downstream changes are carried patches, tracked by commit-message
 convention (`UPSTREAM: <carry>`, `UPSTREAM: <PR#>`, `UPSTREAM: <drop>`,
-`UPSTREAM: revert:`; older commits also use `DOWNSTREAM:`) and
+`UPSTREAM: revert:`; older commits, on `release-5.0` and earlier branches
+(etcd 3.6 and earlier), also use `DOWNSTREAM:`) and
 maintained across rebases. See [REBASE.openshift.md](../REBASE.openshift.md) for
 the rebase workflow. The current list of downstream changes is the carry list
 in
@@ -101,19 +102,23 @@ All flags are required (`Validate()`); `TargetPeerURLScheme` (`https`) and
 
 1. Stat `<data-dir>/member/snap` to decide whether a local data dir already
    exists.
-2. Build a TLS etcd client (fail-fast, 2s dial timeout). If the client cannot be
-   created **but a data dir already exists**, assume this member was already
-   initialized (single-node cluster or a transient network problem) and exit `0`
-   with empty output so etcd starts normally. If the client fails and there is no
-   data dir, return an error so the container restarts and retries.
+2. Build a TLS etcd client and wait up to 2s for its connection to any
+   endpoint to be ready (since etcd 3.7, creating a client no longer
+   connects). If no endpoint is reachable **but a data dir already exists**,
+   assume this member was already initialized (single-node cluster or a
+   transient network problem) and exit `0` with empty output so etcd starts
+   normally. If no endpoint is reachable and there is no data dir, return an
+   error so the container restarts and retries.
 3. Determine the local cluster ID via `findLocalClusterIdentifier()`: read
    `<data-dir>/revision.json` (fast path), falling back to parsing the WAL
    (`walutil.go`).
-4. Loop for up to 135 attempts. Each iteration fetches the current membership
-   (`NonLinearizeableMemberList`) and matches this node against it by peer URL
-   (`checkTargetMember`), then decides what to print. Membership-list errors
-   retry immediately; when the member is not found, the helper sleeps one
-   second before retrying.
+4. Loop until the 135s discovery budget runs out (the startup probe allows
+   180s; the budget covers the whole run, including step 2). Each iteration
+   fetches the current membership (`NonLinearizeableMemberList`, with a 2s
+   deadline per call) and matches this node against it by peer URL
+   (`checkTargetMember`), then decides what to print. After a membership-list
+   error, or when the member is not found, the helper sleeps one second
+   (within the budget) before retrying.
 
 ### Decision matrix
 

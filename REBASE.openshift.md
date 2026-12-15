@@ -4,12 +4,12 @@ openshift/etcd is upstream etcd plus downstream commits (carries). This
 document says how to move it to a new upstream release. If a step is unclear or
 wrong while you rebase, fix this document in the rebase PR.
 
-**Minor release base tag:** none yet. Each branch records its own in its copy
+**Minor release base tag:** v3.7.4. Each branch records its own in its copy
 of this document; read it from the branch you rebase
 (`git show openshift/<branch>:REBASE.openshift.md`). A branch whose copy says
 "none yet", or has no such line (such as `release-5.0`), is still on the 3.6
 line, where the commands below use their first-switch rules. Each minor
-release rebase PR sets this line on its branch (for example to `v3.7.3`); the
+release rebase PR sets this line on its branch (for example to `v3.8.0`); the
 commands below call it `<base-tag>`. Patch release rebases do not change it.
 
 ## Preparing the local clone
@@ -29,11 +29,11 @@ files would go into the rebase commits.
 
 ## Two kinds of rebase
 
-- **Patch release**, for example v3.7.3 to v3.7.4: merge the new tag into the
+- **Patch release**, for example v3.7.4 to v3.7.5: merge the new tag into the
   branch. The new tag contains the previous one, so the merge only brings in
   the upstream commits since the last rebase. See
   [Patch releases](#patch-releases-merging-the-new-tag).
-- **Minor release**, for example 3.6 to 3.7: start from the new tag and
+- **Minor release**, for example 3.7 to 3.8: start from the new tag and
   cherry-pick our carries onto it. A minor release covers more than a year of
   upstream development, so merging the new tag would bring in thousands of
   commits, many of them already backported to the previous release as
@@ -52,7 +52,13 @@ as in
 [openshift/kubernetes](https://github.com/openshift/kubernetes/blob/master/REBASE.openshift.md).
 The prefix tells the next rebase whether to keep the commit. Automated ART
 image updates ("Updating ose-etcd-container image ...") have no prefix. They
-only touch OpenShift files and go into the squash in minor release step 5.
+count as `UPSTREAM: <carry>:` image changes (see below), and go into the
+squash in minor release step 5.
+
+TODO: ART can add the prefix itself with `commit_prefix: "UPSTREAM: <carry>: "`
+under `content.source.ci_alignment.streams_prs` in ocp-build-data's
+`images/ose-etcd.yml`, as openshift/kubernetes's ART updates have. Once that
+is set, remove this exception.
 
 - `UPSTREAM: <carry>:`
   - A persistent change that has no etcd-io/etcd pull request to cherry-pick:
@@ -61,7 +67,11 @@ only touch OpenShift files and go into the squash in minor release step 5.
     - dependencies we need ahead of the upstream release, either a newer
       version or a patched fork, for example the `google.golang.org/protobuf`
       bump (OCPBUGS-114428) or the `openshift/bbolt` fork (see the two
-      sections below).
+      sections below);
+    - changes to OpenShift images: Dockerfile steps, labels, and builder and
+      base image updates, including ART's automated updates. They only touch
+      OpenShift files, so they are kept through the
+      `Add OpenShift specific files` squash (minor release step 5).
   - If the change is a cherry-pick of an etcd-io/etcd pull request, use
     `UPSTREAM: <PR#>:` instead. A related upstream change that is not the
     source of the commit goes in the body. When a carry could go upstream,
@@ -83,12 +93,11 @@ only touch OpenShift files and go into the squash in minor release step 5.
     say when to drop the carry.
 - `UPSTREAM: <drop>:`
   - A commit that only makes sense on the branch it was made for: merge
-    conflict resolution, `go mod tidy`, generated files, and builder and base
-    image updates. Not cherry-picked as its own commit; each rebase makes its
-    own drops.
-  - Drops that only touch OpenShift files, such as automated image updates,
-    keep their changes through the `Add OpenShift specific files` squash
-    (minor release step 5).
+    conflict resolution, `go mod tidy` and vendoring, and generated files. Not
+    cherry-picked as its own commit; each rebase makes its own drops.
+  - A dependency bump that only follows the new tag is a drop. A dependency
+    moved ahead of upstream on purpose is a `<carry>` (see
+    [Dependency versions ahead of upstream](#dependency-versions-ahead-of-upstream)).
 - `UPSTREAM: revert: <original prefix>: <original subject>`
   - Reverts a carry, for example because upstream now includes it, an
     upstream change we want bundles it with other changes, or it causes a
@@ -139,9 +148,10 @@ Drop this carry once upstream etcd uses a bbolt release that includes the fix.
 
 ### Older commits
 
-Commits made before these rules may use other prefixes, or none. Do not
-rewrite them. At the next minor release rebase, relabel each one as it is
-cherry-picked:
+Commits made before these rules may use other prefixes, or none; on
+`release-5.0` and earlier branches (etcd 3.6 and earlier) they mostly use
+`DOWNSTREAM:`. Do not rewrite them. At the next minor release rebase, relabel
+each one as it is cherry-picked:
 
 - Decide by each commit's diff (`git show --stat <sha>`), not by its subject
   or prefix. Older commits can be mislabeled: a commit named as a conflict
@@ -177,14 +187,14 @@ fixed; until then, follow the steps below.
    a release branch such as `release-5.1`):
    ```
    git fetch openshift && git fetch upstream --tags
-   git checkout -b rebase-main-v3.7.4 openshift/main
+   git checkout -b rebase-main-v3.7.5 openshift/main
    ```
 3. Merge the new tag. If there are conflicts, commit the merge with the
    conflict markers still in the files, then resolve them in a separate
    commit, as openshift/kubernetes does, so that reviewers can see each
    conflict and its resolution:
    ```
-   git -c rerere.enabled=false merge --no-edit v3.7.4
+   git -c rerere.enabled=false merge --no-edit v3.7.5
    # only if there were conflicts:
    git diff --name-only --diff-filter=U > ../conflicts.txt   # every conflicted path
    git add -u && git commit --no-edit
@@ -211,9 +221,9 @@ fixed; until then, follow the steps below.
    the branch to your fork, and open a PR against the branch you rebased, for
    example:
    ```
-   git push origin rebase-main-v3.7.4
-   gh pr create -R openshift/etcd --base main --head <user id>:rebase-main-v3.7.4 \
-     --title "OCPBUGS-<number>: Rebase v3.7.4"
+   git push origin rebase-main-v3.7.5
+   gh pr create -R openshift/etcd --base main --head <user id>:rebase-main-v3.7.5 \
+     --title "OCPBUGS-<number>: Rebase v3.7.5"
    ```
    Link the upstream release notes in the PR description.
 
@@ -229,7 +239,7 @@ git log --no-merges --ancestry-path --format='%h %s' <base-tag>..HEAD ^<new-tag>
 ```
 
 - `<base-tag>` is the [minor release base tag](#maintaining-openshiftetcd)
-  in this document on the branch you rebase (for example, `v3.7.3` for the
+  in this document on the branch you rebase (for example, `v3.7.4` for the
   whole 3.7 line), and `<new-tag>` is the tag you just merged.
   `--ancestry-path` leaves out the commits from before that rebase, which are
   still in the history, and `^<new-tag>` leaves out the upstream commits.
@@ -303,7 +313,7 @@ branch carry that copy, and step 7 sets the base tag line in it. The steps
 below rebase `main`.
 To rebase a release branch, use the branch that CI builds (`release-<X.Y>`, for
 example `release-5.1`) instead of `main` in steps 2 to 9, and put the branch
-in the rebase branch name (`rebase-release-5.1-v3.7.3`). A release branch
+in the rebase branch name (`rebase-release-5.1-v3.8.0`). A release branch
 that is still synced from `main` gets the rebase from `main`; rebase it
 separately only after it branches. Step 2's list for that branch decides what
 is kept. If `main` was already rebased onto the same tag, use the adapted
@@ -340,13 +350,14 @@ changes.
    leaves out the upstream commits that patch release merges brought in. For
    the first minor release rebase with this process (3.6 to 3.7), the list is
    `git log --no-merges --reverse --format='%h %s' <latest-tag>..$target`
-   (for example `v3.6.16..$target`). Decide for each commit whether to cherry-pick
-   it, squash it into another commit, or leave it out, using the
+   (for example `v3.6.16..$target`; the 3.7 rebase, #438, used it). Decide for
+   each commit whether to cherry-pick it, squash it into another commit, or
+   leave it out, using the
    [prefixes](#commit-message-prefixes) and [Older commits](#older-commits).
    Record the decisions in the rebase PR description.
 3. Create the rebase branch from the new upstream tag:
    ```
-   git checkout -b rebase-main-v3.7.3 v3.7.3
+   git checkout -b rebase-main-v3.8.0 v3.8.0
    ```
 4. Merge the OpenShift branch with the `ours` merge strategy:
    ```
@@ -429,7 +440,7 @@ changes.
      tidy makes out of the carry; step 6 commits it.
    - If the bbolt version that the new tag requires still lacks the
      `MADV_RANDOM` fix, cherry-pick the bbolt carry, then always repoint its
-     `replace` at the fork branch for that bbolt version (for v3.7.3,
+     `replace` at the fork branch for that bbolt version (for v3.7.4,
      `release-5.1-bbolt-v1.5.0`), using step 2 of
      [When a rebase changes the bbolt version](#when-a-rebase-changes-the-bbolt-version).
      Redo the `replace` as above for the new fork branch; the old line points
@@ -471,12 +482,13 @@ changes.
    the `build_root_image` has. Run `go mod tidy` in every module (on 3.7 and
    later, `make fix-mod-tidy`), and regenerate the protobuf files with
    `./scripts/genproto.sh` (check them with `make verify-genproto` in a
-   regular clone: in a `git worktree` it commits to your branch). Commit each
-   as `UPSTREAM: <drop>:`. The image updates are release changes (step 5).
+   regular clone: in a `git worktree` it commits to your branch). Commit the
+   image updates as `UPSTREAM: <carry>:` (they are release changes, step 5),
+   and the tidy and protobuf results as `UPSTREAM: <drop>:`.
 7. Set the [minor release base tag](#maintaining-openshiftetcd) at the top of
    this document, on the branch you rebase, to the new tag, in its own
    commit, for example
-   `UPSTREAM: <carry>: Set the minor release base tag to v3.7.3`. This is a
+   `UPSTREAM: <carry>: Set the minor release base tag to v3.8.0`. This is a
    release change (step 5). Build and test (see
    [Building and testing](#building-and-testing)), push the branch to your
    fork, and open a PR against `main`.

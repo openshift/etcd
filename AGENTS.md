@@ -29,15 +29,19 @@ See [docs/openshift-downstream.md](./docs/openshift-downstream.md) for details.
 ## Critical rules
 
 1. **Follow the commit-prefix convention.** Every downstream non-merge commit,
-   except automated ART image updates, starts with one of the openshift/kubernetes prefixes: `UPSTREAM: <carry>:`
+   except automated ART image updates (TODO: until ART sets `commit_prefix`
+   for ose-etcd; see REBASE.openshift.md), starts with one of the
+   openshift/kubernetes prefixes: `UPSTREAM: <carry>:`
    (a persistent change with no etcd-io/etcd pull request to cherry-pick:
-   OpenShift-only, or a dependency ahead of upstream),
+   OpenShift-only, including image changes, or a dependency ahead of
+   upstream),
    `UPSTREAM: <PR#>:` (a cherry-pick of that etcd-io/etcd pull request),
-   `UPSTREAM: <drop>:` (only for the current branch, such as conflict
-   resolution or image updates), or
+   `UPSTREAM: <drop>:` (only for the current branch: conflict resolution,
+   `go mod tidy` and vendoring, generated files), or
    `UPSTREAM: revert: <original prefix>: <original subject>` (a revert of a
    carry). A dependency bump ahead of upstream is a `<carry>`, not a `<drop>`.
-   Older commits may use `DOWNSTREAM:`; do not rewrite them. See
+   Older commits, on `release-5.0` and earlier branches (etcd 3.6 and
+   earlier), may use `DOWNSTREAM:`; do not rewrite them. See
    [REBASE.openshift.md](./REBASE.openshift.md#commit-message-prefixes).
 2. **Rebase the documented way.** Merge the new tag for patch releases and use
    the cherry-pick process for minor releases; see

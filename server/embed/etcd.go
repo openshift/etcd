@@ -219,6 +219,7 @@ func StartEtcd(inCfg *Config) (e *Etcd, err error) {
 		PreVote:                           cfg.PreVote,
 		Logger:                            cfg.logger,
 		ForceNewCluster:                   cfg.ForceNewCluster,
+		ForceNewClusterBumpAmount:         cfg.ForceNewClusterBumpAmount,
 		EnableGRPCGateway:                 cfg.EnableGRPCGateway,
 		EnableDistributedTracing:          cfg.EnableDistributedTracing,
 		UnsafeNoFsync:                     cfg.UnsafeNoFsync,
@@ -230,6 +231,7 @@ func StartEtcd(inCfg *Config) (e *Etcd, err error) {
 		WarningUnaryRequestDuration:       cfg.WarningUnaryRequestDuration,
 		MemoryMlock:                       cfg.MemoryMlock,
 		BootstrapDefragThresholdMegabytes: cfg.BootstrapDefragThresholdMegabytes,
+		DefragJournalMaxOps:               cfg.DefragJournalMaxOps,
 		MaxLearners:                       cfg.MaxLearners,
 		V2Deprecation:                     cfg.V2DeprecationEffective(),
 		LocalAddress:                      cfg.InferLocalAddr(),
@@ -532,6 +534,9 @@ func configurePeerListeners(cfg *Config) (peers []*peerListener, err error) {
 	if err = updateCipherSuites(&cfg.PeerTLSInfo, cfg.CipherSuites); err != nil {
 		return nil, err
 	}
+	if err = updateListenCurvePreferences(&cfg.PeerTLSInfo, cfg.ListenCurvePreferences); err != nil {
+		return nil, err
+	}
 	if err = cfg.PeerSelfCert(); err != nil {
 		cfg.logger.Fatal("failed to get peer self-signed certs", zap.Error(err))
 	}
@@ -644,6 +649,9 @@ func (e *Etcd) servePeers() {
 
 func configureClientListeners(cfg *Config) (sctxs map[string]*serveCtx, err error) {
 	if err = updateCipherSuites(&cfg.ClientTLSInfo, cfg.CipherSuites); err != nil {
+		return nil, err
+	}
+	if err = updateListenCurvePreferences(&cfg.ClientTLSInfo, cfg.ListenCurvePreferences); err != nil {
 		return nil, err
 	}
 	if err = cfg.ClientSelfCert(); err != nil {

@@ -27,8 +27,27 @@ func DefragLimitForTest() int {
 func CommitsForTest(b Backend) int64 {
 	return b.(*backend).Commits()
 }
+<<<<<<< HEAD
 
 // SetFsyncDirForTest replaces b's directory sync with f.
 func SetFsyncDirForTest(b Backend, f func(dir string) error) {
 	b.(*backend).fsyncDir = f
 }
+||||||| 0b065e61c
+=======
+
+func SetDefragJournalMaxOpsForTest(b Backend, maxOps int) {
+	be := b.(*backend)
+	be.defragJournalMaxOps = maxOps
+}
+
+func SetNonBlockingDefragForTest(b Backend, enabled bool) {
+	be := b.(*backend)
+	be.nonBlockingDefrag = enabled
+}
+
+func SetNonBlockDefragCopyFailHookForTest(b Backend, hook func() error) {
+	be := b.(*backend)
+	be.nonBlockDefragCopyFailHook = hook
+}
+>>>>>>> origin/release-5.0

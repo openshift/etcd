@@ -1536,3 +1536,35 @@ func TestBackendDefragSyncsDirAfterRename(t *testing.T) {
 	require.Equal(t, filepath.Dir(dbPath), gotDir)
 	require.Emptyf(t, tmpFiles, "directory synced before the defragmented db was renamed into place")
 }
+
+// TestBackendNonBlockingDefragSyncsDirAfterRename verifies that the
+// non-blocking defrag path, which shares defragSwap with the blocking path,
+// also syncs the database directory once the defragmented copy has been
+// renamed over the live db.
+func TestBackendNonBlockingDefragSyncsDirAfterRename(t *testing.T) {
+	b, dbPath := betesting.NewDefaultTmpBackend(t)
+	defer betesting.Close(t, b)
+	backend.SetNonBlockingDefragForTest(b, true)
+
+	populateKeys(t, b, schema.Test, "key_%04d", []byte("value"), 100)
+
+	var (
+		calls    int
+		gotDir   string
+		tmpFiles []string
+	)
+	backend.SetFsyncDirForTest(b, func(dir string) error {
+		calls++
+		gotDir = dir
+		var err error
+		tmpFiles, err = filepath.Glob(filepath.Join(dir, "db.tmp.*"))
+		require.NoError(t, err)
+		return nil
+	})
+
+	require.NoError(t, b.Defrag())
+
+	require.Equal(t, 1, calls)
+	require.Equal(t, filepath.Dir(dbPath), gotDir)
+	require.Emptyf(t, tmpFiles, "directory synced before the defragmented db was renamed into place")
+}

@@ -89,16 +89,11 @@ func bootstrap(cfg config.ServerConfig) (b *bootstrappedServer, err error) {
 			return nil, fmt.Errorf("cannot write to WAL directory: %w", err)
 		}
 		cfg.Logger.Info("Bootstrapping WAL from snapshot")
-<<<<<<< HEAD
 		bwal, err = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
 		if err != nil {
 			backend.Close()
 			return nil, err
 		}
-||||||| 0b065e61c
-		bwal = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
-=======
-		bwal = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
 
 		if cfg.ForceNewCluster && cfg.ForceNewClusterBumpAmount > 0 {
 			err = revbump.UnsafeModifyLastRevision(cfg.Logger, cfg.ForceNewClusterBumpAmount, backend.be)
@@ -106,7 +101,6 @@ func bootstrap(cfg config.ServerConfig) (b *bootstrappedServer, err error) {
 				cfg.Logger.Fatal("failed to modify last revision", zap.Error(err))
 			}
 		}
->>>>>>> origin/openshift-4.22
 	}
 
 	cfg.Logger.Info("bootstrapping cluster")

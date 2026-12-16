@@ -21,7 +21,7 @@ require (
 	github.com/coreos/go-semver v0.3.1
 	github.com/dustin/go-humanize v1.0.1
 	github.com/spf13/cobra v1.10.2
-<<<<<<< HEAD
+	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.12.1
 	go.etcd.io/bbolt v1.4.4
 	go.etcd.io/etcd/api/v3 v3.6.18
@@ -32,30 +32,6 @@ require (
 	go.etcd.io/etcd/pkg/v3 v3.6.18
 	go.etcd.io/etcd/server/v3 v3.6.18
 	go.etcd.io/etcd/tests/v3 v3.6.18
-||||||| 0b065e61c
-	github.com/stretchr/testify v1.11.1
-	go.etcd.io/bbolt v1.4.3
-	go.etcd.io/etcd/api/v3 v3.6.16
-	go.etcd.io/etcd/client/pkg/v3 v3.6.16
-	go.etcd.io/etcd/client/v3 v3.6.16
-	go.etcd.io/etcd/etcdctl/v3 v3.6.16
-	go.etcd.io/etcd/etcdutl/v3 v3.6.16
-	go.etcd.io/etcd/pkg/v3 v3.6.16
-	go.etcd.io/etcd/server/v3 v3.6.16
-	go.etcd.io/etcd/tests/v3 v3.6.16
-=======
-	github.com/spf13/pflag v1.0.10
-	github.com/stretchr/testify v1.11.1
-	go.etcd.io/bbolt v1.4.3
-	go.etcd.io/etcd/api/v3 v3.6.16
-	go.etcd.io/etcd/client/pkg/v3 v3.6.16
-	go.etcd.io/etcd/client/v3 v3.6.16
-	go.etcd.io/etcd/etcdctl/v3 v3.6.16
-	go.etcd.io/etcd/etcdutl/v3 v3.6.16
-	go.etcd.io/etcd/pkg/v3 v3.6.16
-	go.etcd.io/etcd/server/v3 v3.6.16
-	go.etcd.io/etcd/tests/v3 v3.6.16
->>>>>>> origin/openshift-4.22
 	go.etcd.io/raft/v3 v3.6.0
 	go.uber.org/zap v1.27.0
 	golang.org/x/time v0.9.0

@@ -443,7 +443,6 @@ func TestBackendWritebackForEach(t *testing.T) {
 		t.Fatalf("expected %q, got %q", seq, partialSeq)
 	}
 }
-<<<<<<< HEAD
 
 // TestBackendDefragSyncsDirAfterRename verifies that Defrag syncs the database
 // directory once the defragmented copy has been renamed over the live db, so
@@ -479,8 +478,6 @@ func TestBackendDefragSyncsDirAfterRename(t *testing.T) {
 	require.Equal(t, filepath.Dir(dbPath), gotDir)
 	require.Emptyf(t, tmpFiles, "directory synced before the defragmented db was renamed into place")
 }
-||||||| 2e8a5c99e
-=======
 
 func TestBackendDefragConcurrentWrites(t *testing.T) {
 	b := newDefragBackend(t)
@@ -1539,4 +1536,3 @@ func TestBackendDefragCopyFailurePreservesData(t *testing.T) {
 	require.Len(t, keys, 1)
 	require.Equal(t, []byte("ok"), vals[0])
 }
->>>>>>> origin/main

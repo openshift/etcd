@@ -28,6 +28,11 @@ func CommitsForTest(b Backend) int64 {
 	return b.(*backend).Commits()
 }
 
+// SetFsyncDirForTest replaces b's directory sync with f.
+func SetFsyncDirForTest(b Backend, f func(dir string) error) {
+	b.(*backend).fsyncDir = f
+}
+
 func SetDefragJournalMaxOpsForTest(b Backend, maxOps int) {
 	be := b.(*backend)
 	be.defragJournalMaxOps = maxOps

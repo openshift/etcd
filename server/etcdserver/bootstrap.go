@@ -89,8 +89,11 @@ func bootstrap(cfg config.ServerConfig) (b *bootstrappedServer, err error) {
 			return nil, fmt.Errorf("cannot write to WAL directory: %w", err)
 		}
 		cfg.Logger.Info("Bootstrapping WAL from snapshot")
-<<<<<<< HEAD
-		bwal = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
+		bwal, err = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
+		if err != nil {
+			backend.Close()
+			return nil, err
+		}
 
 		if cfg.ForceNewCluster && cfg.ForceNewClusterBumpAmount > 0 {
 			err = revbump.UnsafeModifyLastRevision(cfg.Logger, cfg.ForceNewClusterBumpAmount, backend.be)
@@ -98,15 +101,6 @@ func bootstrap(cfg config.ServerConfig) (b *bootstrappedServer, err error) {
 				cfg.Logger.Fatal("failed to modify last revision", zap.Error(err))
 			}
 		}
-||||||| 0b065e61c
-		bwal = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
-=======
-		bwal, err = bootstrapWALFromSnapshot(cfg, backend.snapshot, backend.ci)
-		if err != nil {
-			backend.Close()
-			return nil, err
-		}
->>>>>>> v3.6.18
 	}
 
 	cfg.Logger.Info("bootstrapping cluster")

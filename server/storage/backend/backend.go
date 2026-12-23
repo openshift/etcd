@@ -29,12 +29,8 @@ import (
 	"go.uber.org/zap"
 
 	bolt "go.etcd.io/bbolt"
-<<<<<<< HEAD
 	bolterrors "go.etcd.io/bbolt/errors"
-||||||| 2e8a5c99e
-=======
 	"go.etcd.io/etcd/client/pkg/v3/fileutil"
->>>>>>> v3.7.5
 	"go.etcd.io/etcd/client/pkg/v3/verify"
 )
 
@@ -579,11 +575,6 @@ func (b *backend) defragNonBlocking() error {
 	if err != nil {
 		return err
 	}
-	// The rename is durable only once the directory is synced. Until then a crash
-	// can bring back the pre-defrag db at dbp, without the writes made after defrag.
-	if err = b.fsyncDir(filepath.Dir(dbp)); err != nil {
-		b.lg.Fatal("failed to fsync database directory", zap.String("path", filepath.Dir(dbp)), zap.Error(err))
-	}
 
 	dbPath, initialSize, initialSizeInUse := b.defragLogStart()
 
@@ -902,6 +893,11 @@ func (b *backend) defragSwap(tmpdb *bolt.DB, tdbp, dbp string) {
 	err = os.Rename(tdbp, dbp)
 	if err != nil {
 		b.lg.Fatal("failed to rename tmp database", zap.Error(err))
+	}
+	// The rename is durable only once the directory is synced. Until then a crash
+	// can bring back the pre-defrag db at dbp, without the writes made after defrag.
+	if err = b.fsyncDir(filepath.Dir(dbp)); err != nil {
+		b.lg.Fatal("failed to fsync database directory", zap.String("path", filepath.Dir(dbp)), zap.Error(err))
 	}
 
 	b.db, err = bolt.Open(dbp, 0o600, b.bopts)

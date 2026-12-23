@@ -50,15 +50,15 @@ commits are kept.
 Every downstream non-merge commit starts with one of these prefixes, the same
 as in
 [openshift/kubernetes](https://github.com/openshift/kubernetes/blob/master/REBASE.openshift.md).
-The prefix tells the next rebase whether to keep the commit. Automated ART
-image updates ("Updating ose-etcd-container image ...") have no prefix. They
-count as `UPSTREAM: <carry>:` image changes (see below), and go into the
-squash in minor release step 5.
+The prefix tells the next rebase whether to keep the commit. The
+`verify-commits` presubmit (`commitchecker`, as in openshift/kubernetes)
+checks every new commit in a PR against these prefixes.
 
-TODO: ART can add the prefix itself with `commit_prefix: "UPSTREAM: <carry>: "`
-under `content.source.ci_alignment.streams_prs` in ocp-build-data's
-`images/ose-etcd.yml`, as openshift/kubernetes's ART updates have. Once that
-is set, remove this exception.
+ART's automated image updates ("Updating ose-etcd-container image ...") get
+`UPSTREAM: <carry>:` from ART itself, set by `commit_prefix` in
+ocp-build-data's `images/ose-etcd.yml`. Older ones in the history have no
+prefix. Either way they only touch OpenShift files and go into the squash in
+minor release step 5.
 
 - `UPSTREAM: <carry>:`
   - A persistent change that has no etcd-io/etcd pull request to cherry-pick:
@@ -633,14 +633,17 @@ bbolt fork" section, and the bbolt items in `AGENTS.md` and
 
 ## Payload and cluster testing
 
-When CI and the PR presubmits are green, run the nightly payload jobs for the
-OpenShift release you merge into. Replace 5.x with the release in the
+Once the PR's presubmit jobs are green, run the payload jobs for the
+OpenShift release you merge into: both the CI and the nightly payloads, with
+their blocking and informing jobs. Replace 5.x with the release in the
 `build_root_image` tag of the branch's `.ci-operator.yaml` (for example,
 `openshift-5.1` means 5.1). The jobs test all of OpenShift, including upgrades:
 
 ```
-/payload 5.x nightly informing
+/payload 5.x ci blocking
+/payload 5.x ci informing
 /payload 5.x nightly blocking
+/payload 5.x nightly informing
 ```
 
 Check CPU, memory and disk usage for an upgrade job in PromeCIus, so the

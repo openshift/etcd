@@ -28,13 +28,12 @@ See [docs/openshift-downstream.md](./docs/openshift-downstream.md) for details.
 
 ## Critical rules
 
-1. **Follow the commit-prefix convention.** Every downstream non-merge commit,
-   except automated ART image updates (TODO: until ART sets `commit_prefix`
-   for ose-etcd; see REBASE.openshift.md), starts with one of the
-   openshift/kubernetes prefixes: `UPSTREAM: <carry>:`
+1. **Follow the commit-prefix convention.** Every downstream non-merge commit
+   starts with one of the openshift/kubernetes prefixes, and the
+   `verify-commits` presubmit checks new commits: `UPSTREAM: <carry>:`
    (a persistent change with no etcd-io/etcd pull request to cherry-pick:
-   OpenShift-only, including image changes, or a dependency ahead of
-   upstream),
+   OpenShift-only, including image changes and ART's automated image
+   updates, or a dependency ahead of upstream),
    `UPSTREAM: <PR#>:` (a cherry-pick of that etcd-io/etcd pull request),
    `UPSTREAM: <drop>:` (only for the current branch: conflict resolution,
    `go mod tidy` and vendoring, generated files), or
@@ -112,11 +111,13 @@ The `Dockerfile*` files copy the built binaries (including
 `discover-etcd-initial-cluster`) into `/usr/bin/` of the etcd image that CEO
 runs.
 
-CI (comment on the PR):
+Payload jobs (comment on the PR once its presubmits are green):
 
 ```text
-/payload 5.x nightly informing
+/payload 5.x ci blocking
+/payload 5.x ci informing
 /payload 5.x nightly blocking
+/payload 5.x nightly informing
 ```
 
 Replace 5.x with the release in the `build_root_image` tag of

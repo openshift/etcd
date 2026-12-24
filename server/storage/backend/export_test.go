@@ -42,3 +42,8 @@ func SetNonBlockDefragCopyFailHookForTest(b Backend, hook func() error) {
 	be := b.(*backend)
 	be.nonBlockDefragCopyFailHook = hook
 }
+
+// SetFsyncDirForTest replaces b's directory sync with f.
+func SetFsyncDirForTest(b Backend, f func(dir string) error) {
+	b.(*backend).fsyncDir = f
+}

@@ -80,4 +80,4 @@ replace (
 	go.etcd.io/etcd/pkg/v3 => ../pkg
 )
 
-replace go.etcd.io/bbolt => github.com/openshift/bbolt v0.0.0-20261112222635-79a289a04a0c
+replace go.etcd.io/bbolt => github.com/openshift/bbolt v0.0.0-20261223212405-2548fc4c9c6e

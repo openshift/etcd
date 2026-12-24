@@ -94,4 +94,4 @@ require (
 	sigs.k8s.io/yaml v1.4.0 // indirect
 )
 
-replace go.etcd.io/bbolt => github.com/openshift/bbolt v0.0.0-20260806041816-148dcef86a15
+replace go.etcd.io/bbolt => github.com/openshift/bbolt v0.0.0-20261223212406-1b428e239b03
